@@ -1,28 +1,29 @@
 # Dockerfile pour Android Security Research Platform
-# Version: 2.1
-# Architecture: Multi-stage pour une optimisation maximale
+# Version: 2.4 - Formatage corrigé
 
-# ============================================
-# Étape 1: Base système
-# ============================================
-FROM ubuntu:24.04 AS base
+FROM ubuntu:24.04
 
 LABEL maintainer="androsec"
-LABEL description="Android Security Research & Development Environment"
+LABEL description="Android Security Research Platform"
 
-# Éviter les interactions pendant l'installation
+# Variables d'environnement
 ENV DEBIAN_FRONTEND=noninteractive
 ENV TZ=Europe/Paris
+ENV ANDROID_HOME=/opt/android
+ENV ANDROID_SDK_ROOT=/opt/android
+ENV JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64
+ENV GRADLE_HOME=/opt/gradle
+ENV GHIDRA_HOME=/opt/ghidra
+ENV VIRTUAL_ENV=/opt/venv
+ENV PATH=$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/tools/bin:$PATH
+ENV PATH=$GRADLE_HOME/bin:$PATH
+ENV PATH=$GHIDRA_HOME/bin:$PATH
+ENV PATH=$VIRTUAL_ENV/bin:$PATH
+ENV PATH=/opt/tools:$PATH:/usr/local/go/bin:/root/.cargo/bin
 
-# Utilisateur non-root
-ARG USERNAME=androsec
-ARG USER_UID=1000
-ARG USER_GID=1000
-
-# Mettre à jour le système et installer les dépendances de base
+# Mise à jour et dépendances système
 RUN apt-get update && \
     apt-get install -y --no-install-recommends \
-        # Outils système
         curl \
         wget \
         git \
@@ -33,21 +34,17 @@ RUN apt-get update && \
         unzip \
         tar \
         xz-utils \
-        # Compilation
         build-essential \
         cmake \
         ninja-build \
         pkg-config \
-        # Réseau
         net-tools \
         iproute2 \
         dnsutils \
-        # Utilitaires
         jq \
         tree \
         htop \
         tmux \
-        # Bibliothèques graphiques (corrigé pour Ubuntu 24.04)
         libgl1-mesa-dri \
         libglib2.0-0 \
         libxext6 \
@@ -57,95 +54,55 @@ RUN apt-get update && \
         libfreetype6 \
         libfontconfig1 \
         libstdc++6 \
-        # Python
+        openjdk-21-jdk \
         python3 \
         python3-pip \
         python3-venv \
         python3-dev \
-        # Cleanup
         && rm -rf /var/lib/apt/lists/* \
         && apt-get clean
 
 # ============================================
-# Étape 2: OpenJDK 21
+# Android SDK
 # ============================================
-FROM base AS jdk
-
-RUN apt-get update && \
-    apt-get install -y --no-install-recommends \
-        openjdk-21-jdk \
-        && rm -rf /var/lib/apt/lists/*
-
-ENV JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64
-ENV PATH=$JAVA_HOME/bin:$PATH
-
-# ============================================
-# Étape 3: Android SDK et outils
-# ============================================
-FROM jdk AS android-sdk
-
-# Variables Android
-ENV ANDROID_HOME=/opt/android
-ENV ANDROID_SDK_ROOT=$ANDROID_HOME
-ENV PATH=$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/tools/bin:$PATH
-
-# Créer les répertoires
 RUN mkdir -p $ANDROID_HOME/cmdline-tools $ANDROID_HOME/platforms $ANDROID_HOME/build-tools
 
-# Télécharger et installer Android Command Line Tools
 RUN cd /tmp && \
     wget -q https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip && \
     unzip -q commandlinetools-linux-*.zip && \
     mv cmdline-tools $ANDROID_HOME/cmdline-tools/latest && \
     rm commandlinetools-linux-*.zip
 
-# Accepter les licences automatiquement
 RUN yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
 
-# Installer les composants SDK essentiels
 RUN $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager \
     "platform-tools" \
     "platforms;android-34" \
     "platforms;android-33" \
-    "platforms;android-32" \
     "build-tools;34.0.0" \
-    "build-tools;33.0.2" \
     "ndk;26.3.11579264" \
-    "cmake;3.22.1" \
-    "system-images;android-34;google_apis;x86_64" \
-    "extras;google;m2repository" \
-    "extras;android;m2repository" || true
+    "cmake;3.22.1" || true
 
 # ============================================
-# Étape 4: Gradle
+# Gradle
 # ============================================
-FROM android-sdk AS gradle
-
-ENV GRADLE_VERSION=8.10.2
-ENV GRADLE_HOME=/opt/gradle
-ENV PATH=$GRADLE_HOME/bin:$PATH
-
 RUN cd /tmp && \
-    wget -q https://services.gradle.org/distributions/gradle-${GRADLE_VERSION}-bin.zip && \
-    unzip -q gradle-${GRADLE_VERSION}-bin.zip && \
-    mv gradle-${GRADLE_VERSION} $GRADLE_HOME && \
-    rm gradle-${GRADLE_VERSION}-bin.zip
+    wget -q https://services.gradle.org/distributions/gradle-8.10.2-bin.zip && \
+    unzip -q gradle-8.10.2-bin.zip && \
+    mv gradle-8.10.2 $GRADLE_HOME && \
+    rm gradle-8.10.2-bin.zip
 
 # ============================================
-# Étape 5: Outils Reverse Engineering
+# Outils Reverse Engineering
 # ============================================
-FROM gradle AS reverse-tools
-
-ENV PATH=/opt/tools:$PATH
-
-# Créer répertoire pour les outils
 RUN mkdir -p /opt/tools
 
 # JADX
 RUN cd /opt/tools && \
     wget -q https://github.com/skylot/jadx/releases/download/v1.4.7/jadx-1.4.7.zip && \
-    unzip -q jadx-*.zip && \
-    rm jadx-*.zip && \
+    unzip -q jadx-1.4.7.zip && \
+    rm jadx-1.4.7.zip && \
+    mv jadx-1.4.7 jadx && \
     chmod +x jadx/bin/jadx jadx/bin/jadx-gui
 
 # apktool
@@ -179,30 +136,38 @@ RUN cd /tmp && \
     rm -rf radare2
 
 # ============================================
-# Étape 6: Python et outils d'analyse
+# Ghidra
 # ============================================
-FROM reverse-tools AS python-tools
+RUN cd /tmp && \
+    wget -q https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_11.2.1_build/ghidra_11.2.1_PUBLIC_20241216.zip && \
+    unzip -q ghidra_*.zip && \
+    mv ghidra_* $GHIDRA_HOME && \
+    rm ghidra_*.zip
 
-ENV VIRTUAL_ENV=/opt/venv
-ENV PATH=$VIRTUAL_ENV/bin:$PATH
+# ============================================
+# Frida Server
+# ============================================
+RUN cd /opt/tools && \
+    wget -q https://github.com/frida/frida/releases/download/16.5.6/frida-server-16.5.6-android-x86_64.xz && \
+    wget -q https://github.com/frida/frida/releases/download/16.5.6/frida-server-16.5.6-android-arm64.xz && \
+    unxz frida-server-*.xz && \
+    chmod +x frida-server-*
 
-# Créer environnement virtuel Python
-RUN python3 -m venv $VIRTUAL_ENV && \
-    pip install --no-cache-dir --upgrade pip setuptools wheel
+# ============================================
+# Python et outils
+# ============================================
+RUN python3 -m venv $VIRTUAL_ENV
 
-# Installer les paquets Python pour la sécurité Android
-RUN pip install --no-cache-dir \
-    # MobSF et dépendances
+RUN $VIRTUAL_ENV/bin/pip install --no-cache-dir --upgrade pip
+
+RUN $VIRTUAL_ENV/bin/pip install --no-cache-dir \
     mobsf \
     androguard \
     apkid \
-    # Frida
     frida-tools \
     objection \
-    # Analyse réseau
     scapy \
     mitmproxy \
-    # Data Science
     jupyterlab \
     pandas \
     numpy \
@@ -214,11 +179,9 @@ RUN pip install --no-cache-dir \
     networkx \
     polars \
     duckdb \
-    # IA/ML
     transformers \
     sentence-transformers \
     torch \
-    # Utilitaires
     tqdm \
     requests \
     beautifulsoup4 \
@@ -227,98 +190,100 @@ RUN pip install --no-cache-dir \
     fastapi || true
 
 # ============================================
-# Étape 7: Ghidra (installation depuis source)
+# Node.js
 # ============================================
-FROM python-tools AS ghidra
-
-ENV GHIDRA_HOME=/opt/ghidra
-ENV PATH=$GHIDRA_HOME/bin:$PATH
-
-RUN cd /tmp && \
-    wget -q https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_11.2.1_build/ghidra_11.2.1_PUBLIC_20241216.zip && \
-    unzip -q ghidra_*.zip && \
-    mv ghidra_* $GHIDRA_HOME && \
-    rm ghidra_*.zip
-
-# ============================================
-# Étape 8: Frida Server
-# ============================================
-FROM ghidra AS frida-server
-
-# Télécharger les versions x86_64 et ARM de Frida Server
-RUN cd /opt/tools && \
-    wget -q https://github.com/frida/frida/releases/download/16.5.6/frida-server-16.5.6-android-x86_64.xz && \
-    wget -q https://github.com/frida/frida/releases/download/16.5.6/frida-server-16.5.6-android-arm64.xz && \
-    unxz frida-server-*.xz && \
-    chmod +x frida-server-*
-
-# ============================================
-# Étape 9: Node.js, Go, Rust
-# ============================================
-FROM frida-server AS dev-tools
-
-# Node.js (LTS)
 RUN curl -fsSL https://deb.nodesource.com/setup_20.x | bash - && \
     apt-get install -y nodejs && \
     npm install -g npm@latest
 
+# ============================================
 # Go
+# ============================================
 RUN cd /tmp && \
     wget -q https://go.dev/dl/go1.23.4.linux-amd64.tar.gz && \
     tar -xzf go*.tar.gz && \
     mv go /usr/local/ && \
     rm go*.tar.gz
-ENV PATH=$PATH:/usr/local/go/bin
-ENV GOPATH=/go
-ENV PATH=$GOPATH/bin:$PATH
-RUN mkdir -p $GOPATH
 
+# ============================================
 # Rust
+# ============================================
 RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
-ENV PATH=/root/.cargo/bin:$PATH
 
 # ============================================
-# Étape 10: Burp Suite Community
+# Burp Suite Community
 # ============================================
-FROM dev-tools AS burp
-
-# Note: Burp nécessite Java et une interface graphique pour l'installation
-# Cette étape est optionnelle et peut être commentée si non nécessaire
 RUN cd /opt/tools && \
     wget -q https://portswigger.net/burp/releases/download?product=community&version=2024.10.2&type=Linux -O burp_community.sh && \
     chmod +x burp_community.sh
 
 # ============================================
-# Étape 11: Configuration finale et nettoyage
+# Création de l'utilisateur
 # ============================================
-FROM burp AS final
+ARG USERNAME=androsec
+ARG USER_UID=1000
+ARG USER_GID=1000
 
-# Créer l'utilisateur non-root
 RUN groupadd --gid $USER_GID $USERNAME && \
     useradd --uid $USER_UID --gid $USER_GID -m $USERNAME && \
     echo "$USERNAME ALL=(ALL) NOPASSWD:ALL" >> /etc/sudoers.d/$USERNAME && \
     chmod 0440 /etc/sudoers.d/$USERNAME
 
-# Créer les répertoires de travail
 RUN mkdir -p /workspace /data /output && \
     chown -R $USERNAME:$USERNAME /workspace /data /output /opt/android /opt/tools /opt/ghidra /opt/venv
 
-# Définir les variables d'environnement
-ENV PATH=$PATH:/opt/tools:/usr/local/go/bin:/root/.cargo/bin
-ENV ANDROID_HOME=/opt/android
-ENV JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64
-ENV GRADLE_HOME=/opt/gradle
-ENV GHIDRA_HOME=/opt/ghidra
-ENV VIRTUAL_ENV=/opt/venv
+# ============================================
+# Script d'entrée (créé directement dans le conteneur)
+# ============================================
+RUN cat > /entrypoint.sh << 'EOF'
+#!/bin/bash
+source /opt/venv/bin/activate
 
-# Fichier d'entrée pour les alias et utilitaires
-COPY --chown=$USERNAME:$USERNAME entrypoint.sh /entrypoint.sh
-RUN chmod +x /entrypoint.sh
+alias jadx='/opt/tools/jadx/bin/jadx'
+alias jadx-gui='/opt/tools/jadx/bin/jadx-gui'
+alias apktool='/usr/local/bin/apktool'
+alias dex2jar='/opt/tools/dex2jar/d2j-dex2jar.sh'
+alias smali='java -jar /usr/local/bin/smali-3.0.6.jar'
+alias baksmali='java -jar /usr/local/bin/baksmali-3.0.6.jar'
 
-# Définir l'utilisateur par défaut
+decompile() {
+    echo "Décompilation de $1..."
+    jadx -d decompiled_output "$1"
+}
+
+analyze_apk() {
+    echo "Analyse de $1 avec MobSF..."
+    mobsf -s "$1"
+}
+
+dynamic_analysis() {
+    echo "Lancement de Frida sur $1..."
+    frida -U -f "$1"
+}
+
+echo "╔══════════════════════════════════════════════╗"
+echo "║  Android Security Research Platform v2.4    ║"
+echo "║  Outils disponibles:                        ║"
+echo "║  - Android SDK (API 33,34)                  ║"
+echo "║  - NDK + CMake                              ║"
+echo "║  - JADX, apktool, dex2jar                   ║"
+echo "║  - Ghidra, Radare2                          ║"
+echo "║  - MobSF, Frida, Objection                  ║"
+echo "║  - JupyterLab, Python                       ║"
+echo "║  - Node.js, Go, Rust                        ║"
+echo "╚══════════════════════════════════════════════╝"
+
+exec "$@"
+EOF
+
+RUN chmod +x /entrypoint.sh && \
+    chown $USERNAME:$USERNAME /entrypoint.sh
+
+# ============================================
+# Configuration finale
+# ============================================
 USER $USERNAME
 WORKDIR /workspace
 
-# Entrée par défaut
 ENTRYPOINT ["/entrypoint.sh"]
 CMD ["/bin/bash"]
