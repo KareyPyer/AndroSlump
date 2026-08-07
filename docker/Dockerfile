@@ -144,13 +144,14 @@ RUN mkdir -p /opt/apktool \
     && printf '#!/usr/bin/env bash\nexec java -jar /opt/apktool/apktool.jar "$@"\n' > /usr/local/bin/apktool \
     && chmod +x /usr/local/bin/apktool
 
+
 # -----------------------------------------------------------------------------
-# dex2jar
+# dex2jar (Kim'ed)
 # -----------------------------------------------------------------------------
-RUN curl -fsSL https://github.com/pxb1988/dex2jar/releases/download/v${DEX2JAR_VERSION}/dex2jar-${DEX2JAR_VERSION}.zip -o /tmp/dex2jar.zip \
+RUN curl -fsSL https://github.com/pxb1988/dex2jar/releases/download/v${DEX2JAR_VERSION}/dex-tools-v${DEX2JAR_VERSION}.zip -o /tmp/dex2jar.zip \
     && unzip -q /tmp/dex2jar.zip -d /opt \
-    && mv /opt/dex2jar-${DEX2JAR_VERSION} /opt/dex2jar \
-    && chmod +x /opt/dex2jar/* \
+    && mv /opt/dex-tools-v${DEX2JAR_VERSION} /opt/dex2jar \
+    && chmod +x /opt/dex2jar/*.sh \
     && rm -f /tmp/dex2jar.zip
 
 # -----------------------------------------------------------------------------
